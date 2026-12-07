@@ -43,8 +43,13 @@ export Jwt__CertificatePassword="$CERT_PASSWORD"
 Jwt__CertificateBase64=$(base64 -w0 "$WORK/jwt.pfx")
 export Jwt__CertificateBase64
 
+step "Build API"
+# Restores NuGet packages too: dotnet ef reads project metadata before building and needs
+# obj/project.assets.json to exist, which a fresh CI checkout does not have.
+dotnet build "$REPO_ROOT/backend/App.WebApi/App.WebApi.csproj" -nologo -v quiet || fail "build failed"
+
 step "Apply migrations"
-(cd "$REPO_ROOT/backend" && dotnet ef database update --project App.Persistence --startup-project App.WebApi) \
+(cd "$REPO_ROOT/backend" && dotnet ef database update --no-build --project App.Persistence --startup-project App.WebApi) \
   | tail -2 || fail "migrations failed"
 
 step "Seed scan users (normal user + admin, email verified)"
@@ -57,7 +62,7 @@ SELECT now(),'Zap',gen_random_uuid(),true,'Scan',"Id" FROM "Users" WHERE "Email"
 SQL
 
 step "Start API"
-(cd "$REPO_ROOT/backend/App.WebApi" && exec dotnet run --launch-profile http > "$WORK/api.log" 2>&1) &
+(cd "$REPO_ROOT/backend/App.WebApi" && exec dotnet run --no-build --launch-profile http > "$WORK/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 1 180); do curl -sf "$API/health" > /dev/null && break; sleep 1; done
 curl -sf "$API/health" > /dev/null || fail "API did not start"
