@@ -44,6 +44,12 @@ public class UpdateAdvertCommandValidator : AbstractValidator<UpdateAdvertComman
                 .GreaterThan(0).WithMessage(AdvertErrors.RoomsMustBePositive.Message);
         });
 
+        RuleFor(x => x.Request.ApartmentNumber)
+            .MaximumLength(50).WithMessage("Apartment number must not exceed 50 characters.");
+
+        RuleFor(x => x.Request.ApartmentBlock)
+            .MaximumLength(50).WithMessage("Apartment block must not exceed 50 characters.");
+
         When(x => x.Request.Address is not null, () =>
         {
             RuleFor(x => x.Request.Address!.Country).NotEmpty().MaximumLength(100);

@@ -134,5 +134,32 @@ public class CreateAdvertCommandValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.Request.Levels)
               .WithErrorMessage("Levels must be greater than 0.");
     }
-}
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Validate_WhenApartmentFieldIsLongerThan50_ShouldHaveValidationError(bool block)
+    {
+        var defaultAddress = new AddressRequest("USA", "New York", "NY", "5th Ave", "101");
+        var tooLong = new string('B', 51);
+        var request = new CreateAdvertRequest(
+            "Apartment",
+            "Description",
+            100000m,
+            50m,
+            2,
+            1,
+            "Sale",
+            defaultAddress,
+            ApartmentNumber: block ? null : tooLong,
+            ApartmentBlock: block ? tooLong : null);
+        var command = new CreateAdvertCommand(request, Guid.NewGuid());
+
+        var result = _validator.TestValidate(command);
+
+        if (block)
+            result.ShouldHaveValidationErrorFor(x => x.Request.ApartmentBlock);
+        else
+            result.ShouldHaveValidationErrorFor(x => x.Request.ApartmentNumber);
+    }
+}

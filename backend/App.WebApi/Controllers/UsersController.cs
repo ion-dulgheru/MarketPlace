@@ -4,12 +4,13 @@ using Microsoft.AspNetCore.Mvc;
 using App.Domain.Repositories;
 using App.Contracts.Requests.Users;
 using App.Application.UseCases.Users.ChangePassword;
+using App.Application.UseCases.Users.UpdateProfile;
 
 namespace App.WebApi.Controllers;
 
 [Authorize]
 [Route("api/users")]
-public class UsersController(IUserRepository userRepository, IUnitOfWork unitOfWork, ISender sender) : BaseController
+public class UsersController(IUserRepository userRepository, ISender sender) : BaseController
 {
     [HttpGet("me")]
     public async Task<IActionResult> GetMe(CancellationToken ct = default)
@@ -40,22 +41,16 @@ public class UsersController(IUserRepository userRepository, IUnitOfWork unitOfW
         [FromBody] UpdateUserRequest request,
         CancellationToken ct = default)
     {
-        var user = await userRepository.GetByUuidAsync(UserUuid, ct);
-        if (user is null)
-        {
-            return NotFound();
-        }
+        var result = await sender.Send(
+            new UpdateProfileCommand(
+                UserUuid,
+                request.FirstName,
+                request.LastName,
+                request.DateOfBirth,
+                request.PhoneNumber),
+            ct);
 
-        var details = await userRepository.GetDetailsByUserIdAsync(user.Id, ct);
-        if (details is null)
-        {
-            return NotFound();
-        }
-
-        details.Update(request.FirstName, request.LastName, request.DateOfBirth, request.PhoneNumber);
-        await userRepository.UpdateDetailsAsync(details, ct);
-        await unitOfWork.SaveChangesAsync(ct);
-        return NoContent();
+        return result.IsFailure ? HandleFailure(result) : NoContent();
     }
 
     [HttpPatch("me/password")]
