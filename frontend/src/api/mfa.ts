@@ -27,8 +27,18 @@ export async function setupMfa(currentPassword: string): Promise<MfaSetup> {
   return (await (await post("/api/auth/mfa/setup", { currentPassword })).json()) as MfaSetup;
 }
 
-export async function enableMfa(code: string): Promise<void> {
-  await post("/api/auth/mfa/enable", { code });
+export async function enableMfa(code: string): Promise<string[]> {
+  const data = (await (await post("/api/auth/mfa/enable", { code })).json()) as {
+    recoveryCodes: string[];
+  };
+  return data.recoveryCodes;
+}
+
+export async function regenerateRecoveryCodes(currentPassword: string): Promise<string[]> {
+  const data = (await (await post("/api/auth/mfa/recovery-codes", { currentPassword })).json()) as {
+    recoveryCodes: string[];
+  };
+  return data.recoveryCodes;
 }
 
 export async function disableMfa(code: string): Promise<void> {

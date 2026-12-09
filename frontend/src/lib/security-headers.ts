@@ -1,10 +1,15 @@
-// Sent on every response: static files (nitro route rules) and pages, errors included (server.ts).
-// frame-ancestors cannot be set from the CSP <meta> tag.
-export const SECURITY_HEADERS = {
+// Applied to all responses (Nitro routeRules and server.ts).
+// Content-Security-Policy is omitted here so Nitro routeRules on "/**" do not overwrite
+// the per-request nonce CSP header generated for SSR HTML pages.
+export const BASE_SECURITY_HEADERS = {
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
   "Strict-Transport-Security": "max-age=2592000",
+};
+
+export const SECURITY_HEADERS = {
+  ...BASE_SECURITY_HEADERS,
+  "Content-Security-Policy": "frame-ancestors 'none'",
 };

@@ -28,6 +28,11 @@ public class ImportAdvertsCommandHandler(
             return Result.Failure<ImportAdvertsResponse>(AdminErrors.Forbidden);
         }
 
+        if (!user.TwoFactorEnabled)
+        {
+            return Result.Failure<ImportAdvertsResponse>(AdminErrors.MfaRequired);
+        }
+
         var errors = new List<string>();
         var importedCount = 0;
 

@@ -29,6 +29,11 @@ public class AttachAdvertImagesCommandHandler(
             return Result.Failure<AttachAdvertImagesResponse>(AdminErrors.Forbidden);
         }
 
+        if (!user.TwoFactorEnabled)
+        {
+            return Result.Failure<AttachAdvertImagesResponse>(AdminErrors.MfaRequired);
+        }
+
         var (adverts, _) = await advertRepository.GetByUserAsync(command.UserUuid, 1, 500, ct);
         var errors = new List<string>();
         var processedCount = 0;

@@ -4,6 +4,7 @@ using App.Application.Abstractions.Mfa;
 using App.Application.UseCases.Users.Mfa;
 using App.Application.UseCases.Users.Mfa.DisableMfa;
 using App.Application.UseCases.Users.Mfa.EnableMfa;
+using App.Application.UseCases.Users.Mfa.RegenerateRecoveryCodes;
 using App.Application.UseCases.Users.Mfa.SetupMfa;
 using App.Application.UseCases.Users.Mfa.VerifyMfaLogin;
 using App.Application.UseCases.Users.SignIn;
@@ -26,11 +27,14 @@ public class MfaTests
 
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IUserSessionRepository> _sessions = new();
+    private readonly Mock<IMfaRecoveryCodeRepository> _recoveryCodes = new();
     private readonly Mock<IJwtTokenGenerator> _jwt = new();
     private readonly Mock<ISecurityAuditLogger> _audit = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly RefreshTokenGenerator _tokens = new();
+    private readonly RecoveryCodeService _recoveryService = new();
     private readonly TotpService _totp = new();
+    private readonly List<MfaRecoveryCode> _storedRecoveryCodes = [];
     private readonly TotpSecretProtector _protector = new(
         new EphemeralDataProtectionProvider(), NullLogger<TotpSecretProtector>.Instance);
 
@@ -47,6 +51,18 @@ public class MfaTests
         _users
             .Setup(x => x.GetByMfaTokenHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string hash, CancellationToken _) => _user.MfaTokenHash == hash ? _user : null);
+        _recoveryCodes
+            .Setup(x => x.AddRangeAsync(It.IsAny<IEnumerable<MfaRecoveryCode>>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<MfaRecoveryCode>, CancellationToken>((codes, _) => _storedRecoveryCodes.AddRange(codes))
+            .Returns(Task.CompletedTask);
+        _recoveryCodes
+            .Setup(x => x.DeleteByUserIdAsync(_user.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => _storedRecoveryCodes.Clear())
+            .Returns(Task.CompletedTask);
+        _recoveryCodes
+            .Setup(x => x.FindUnusedByHashAsync(_user.Id, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long _, string hash, CancellationToken _) =>
+                _storedRecoveryCodes.FirstOrDefault(c => c.CodeHash == hash && !c.IsUsed));
         _jwt.Setup(x => x.GenerateToken(_user)).Returns(("access-token", "jwt-id"));
     }
 
@@ -286,6 +302,10 @@ public class MfaTests
 
         Assert.True(result.IsSuccess);
         Assert.True(_user.TwoFactorEnabled);
+        Assert.Equal(10, result.Value.RecoveryCodes.Count);
+        Assert.Equal(10, _storedRecoveryCodes.Count);
+        Assert.All(result.Value.RecoveryCodes, code =>
+            Assert.DoesNotContain(_storedRecoveryCodes, stored => stored.CodeHash == code));
         VerifyAudit(SecurityEventType.MfaEnabled, Times.Once());
 
         StartLogin();
@@ -320,6 +340,120 @@ public class MfaTests
         Assert.False(_user.TwoFactorEnabled);
         Assert.Null(_user.TotpSecret);
         VerifyAudit(SecurityEventType.MfaDisabled, Times.Once());
+        _recoveryCodes.Verify(x => x.DeleteByUserIdAsync(_user.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Disable_ForAdminUser_IsRejected()
+    {
+        typeof(User).GetProperty(nameof(User.Role))!.SetValue(_user, UserRole.Admin);
+        EnableMfa();
+
+        var result = await Disable(CurrentCode());
+
+        Assert.Equal(MfaErrors.RequiredForAdmin, result.Error);
+        Assert.True(_user.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task SignIn_ForAdminWithoutMfa_SetsMfaSetupRequired()
+    {
+        typeof(User).GetProperty(nameof(User.Role))!.SetValue(_user, UserRole.Admin);
+
+        var result = await SignIn();
+
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value.MfaRequired);
+        Assert.True(result.Value.MfaSetupRequired);
+    }
+
+    [Fact]
+    public async Task VerifyLogin_WithValidRecoveryCode_CreatesSessionAndConsumesCode()
+    {
+        _user.StartMfaSetup(_protector.Protect(_secret));
+        var enableResult = await Enable(CurrentCode());
+        var recoveryCode = enableResult.Value.RecoveryCodes[0];
+
+        StartLogin();
+        var loginResult = await VerifyLogin(recoveryCode);
+
+        Assert.True(loginResult.IsSuccess);
+        Assert.Equal("access-token", loginResult.Value.AccessToken);
+        VerifyAudit(SecurityEventType.MfaRecoveryCodeUsed, Times.Once());
+
+        // Same recovery code cannot be reused.
+        StartLogin();
+        var replayResult = await VerifyLogin(recoveryCode);
+        Assert.Equal(MfaErrors.InvalidCode, replayResult.Error);
+        Assert.Equal(1, _user.FailedLoginAttempts);
+    }
+
+    [Fact]
+    public async Task VerifyLogin_WithRecoveryCodeInLowercaseWithoutDash_Succeeds()
+    {
+        _user.StartMfaSetup(_protector.Protect(_secret));
+        var enableResult = await Enable(CurrentCode());
+        var normalized = enableResult.Value.RecoveryCodes[0].Replace("-", "").ToLowerInvariant();
+
+        StartLogin();
+        var loginResult = await VerifyLogin(normalized);
+
+        Assert.True(loginResult.IsSuccess);
+    }
+
+    [Fact]
+    public async Task VerifyLogin_WithWrongRecoveryCode_FailsAndCountsAttempt()
+    {
+        EnableMfa();
+        StartLogin();
+
+        var result = await VerifyLogin("ZZZZ-ZZZZ");
+
+        Assert.Equal(MfaErrors.InvalidCode, result.Error);
+        Assert.Equal(1, _user.FailedLoginAttempts);
+        VerifyAudit(SecurityEventType.MfaFailed, Times.Once());
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_WithCorrectPassword_ReplacesCodesAndAudits()
+    {
+        EnableMfa();
+        var firstCode = MfaRecoveryCode.Create(_user.Id, _recoveryService.Hash("AAAA-BBBB"), DateTime.UtcNow);
+        _storedRecoveryCodes.Add(firstCode);
+
+        var result = await new RegenerateRecoveryCodesCommandHandler(
+                _users.Object, RecoveryIssuer(), Recorder(), _audit.Object, _unitOfWork.Object)
+            .Handle(new RegenerateRecoveryCodesCommand(_user.Guid, Password), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(10, result.Value.RecoveryCodes.Count);
+        Assert.Equal(10, _storedRecoveryCodes.Count);
+        Assert.DoesNotContain(firstCode, _storedRecoveryCodes);
+        VerifyAudit(SecurityEventType.MfaRecoveryCodesRegenerated, Times.Once());
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_WithWrongPassword_FailsAndCountsAttempt()
+    {
+        EnableMfa();
+
+        var result = await new RegenerateRecoveryCodesCommandHandler(
+                _users.Object, RecoveryIssuer(), Recorder(), _audit.Object, _unitOfWork.Object)
+            .Handle(new RegenerateRecoveryCodesCommand(_user.Guid, "wrong"), CancellationToken.None);
+
+        Assert.Equal(MfaErrors.InvalidPassword, result.Error);
+        Assert.Equal(1, _user.FailedLoginAttempts);
+    }
+
+    [Theory]
+    [InlineData("123456", true)]
+    [InlineData("ABCD-EFGH", true)]
+    [InlineData("abcdefgh", true)]
+    [InlineData("12345", false)]
+    [InlineData("bad", false)]
+    public void LoginCodeValidation_AcceptsSixDigitsOrEightCharRecoveryCode(string code, bool valid)
+    {
+        Assert.Equal(valid, new VerifyMfaLoginCommandValidator().Validate(new VerifyMfaLoginCommand(MfaToken, code)).IsValid);
     }
 
     [Fact]
@@ -375,11 +509,22 @@ public class MfaTests
 
     private MfaFailureRecorder Recorder() => new(_audit.Object, _unitOfWork.Object);
 
+    private RecoveryCodeIssuer RecoveryIssuer() => new(_recoveryCodes.Object, _recoveryService);
+
     private SetupMfaCommandHandler SetupHandler() => new(
         _users.Object, _totp, _protector, new MfaFailureRecorder(_audit.Object, _unitOfWork.Object), _unitOfWork.Object);
 
     private VerifyMfaLoginCommandHandler LoginHandler() => new(
-        _users.Object, _sessions.Object, _jwt.Object, _tokens, Verifier(), Recorder(), _audit.Object, _unitOfWork.Object);
+        _users.Object,
+        _sessions.Object,
+        _recoveryCodes.Object,
+        _jwt.Object,
+        _tokens,
+        _recoveryService,
+        Verifier(),
+        Recorder(),
+        _audit.Object,
+        _unitOfWork.Object);
 
     private Task<Domain.Shared.Result<SignInResponse>> SignIn() =>
         new SignInCommandHandler(_users.Object, _sessions.Object, _jwt.Object, _tokens, _audit.Object, _unitOfWork.Object)
@@ -388,12 +533,12 @@ public class MfaTests
     private Task<Domain.Shared.Result<SignInResponse>> VerifyLogin(string code) =>
         LoginHandler().Handle(new VerifyMfaLoginCommand(MfaToken, code), CancellationToken.None);
 
-    private Task<Domain.Shared.Result> Enable(string code) =>
-        new EnableMfaCommandHandler(_users.Object, Verifier(), _audit.Object, _unitOfWork.Object)
+    private Task<Domain.Shared.Result<EnableMfaResponse>> Enable(string code) =>
+        new EnableMfaCommandHandler(_users.Object, Verifier(), RecoveryIssuer(), _audit.Object, _unitOfWork.Object)
             .Handle(new EnableMfaCommand(_user.Guid, code), CancellationToken.None);
 
     private Task<Domain.Shared.Result> Disable(string code) =>
-        new DisableMfaCommandHandler(_users.Object, Verifier(), Recorder(), _audit.Object, _unitOfWork.Object)
+        new DisableMfaCommandHandler(_users.Object, _recoveryCodes.Object, Verifier(), Recorder(), _audit.Object, _unitOfWork.Object)
             .Handle(new DisableMfaCommand(_user.Guid, code), CancellationToken.None);
 
     private void VerifyNoSession() =>

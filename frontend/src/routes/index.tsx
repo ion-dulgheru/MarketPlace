@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ContactOwnerDialog } from "@/components/dialogs/ContactOwnerDialog";
-import { getCurrentUserUuid, isLoggedIn } from "@/lib/tokens";
+import { useAuth } from "@/hooks/useAuth";
 import {
   getAdverts,
   getAdvertPhotoUrl,
@@ -94,6 +94,7 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   const navigate = useNavigate();
+  const { loggedIn, userUuid: currentUserUuid } = useAuth();
   const [mode, setMode] = useState<"all" | "sale" | "rent">("all");
   const [query, setQuery] = useState("");
   const [propertyType, setPropertyType] = useState("Any");
@@ -218,12 +219,12 @@ function Index() {
   ]);
 
   useEffect(() => {
-    if (isLoggedIn()) {
+    if (loggedIn) {
       void getFavoriteAdvertIds().then(setSavedIds);
+    } else {
+      setSavedIds([]);
     }
-  }, []);
-
-  const currentUserUuid = getCurrentUserUuid();
+  }, [loggedIn]);
 
   const openContact = (advert: Advert) => {
     const isOwner = Boolean(
@@ -237,7 +238,7 @@ function Index() {
   };
 
   const toggleSaved = (guid: string) => {
-    if (!isLoggedIn()) {
+    if (!loggedIn) {
       void navigate({ to: "/login" });
       return;
     }

@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<IFavoriteAdvertRepository, FavoriteAdvertRepository>();
         services.AddScoped<IContactRequestRepository, ContactRequestRepository>();
         services.AddScoped<IAdvertReportRepository, AdvertReportRepository>();
+        services.AddScoped<IMfaRecoveryCodeRepository, MfaRecoveryCodeRepository>();
 
         return services;
     }

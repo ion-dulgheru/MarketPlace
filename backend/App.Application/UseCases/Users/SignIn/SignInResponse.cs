@@ -14,4 +14,5 @@ public record SignInResponse(
     string? AccessToken,
     string? RefreshToken,
     bool MfaRequired = false,
-    string? MfaToken = null);
+    string? MfaToken = null,
+    bool MfaSetupRequired = false);

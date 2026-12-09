@@ -24,7 +24,8 @@ public class JwtTokenGenerator(IConfiguration configuration, X509Certificate2 si
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim(JwtRegisteredClaimNames.Jti, jwtId),
             new Claim(ClaimTypes.Role, user.Role.ToString()),
-            new Claim("role", user.Role.ToString())
+            new Claim("role", user.Role.ToString()),
+            new Claim("mfa", user.TwoFactorEnabled ? "true" : "false")
         };
 
         var key = new X509SecurityKey(signingCertificate);

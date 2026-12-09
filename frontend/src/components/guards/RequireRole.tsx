@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ensureSession } from "@/lib/api-client";
-import { getUserRole } from "@/lib/tokens";
+import { getUserRole, hasMfaClaim } from "@/lib/tokens";
 
 // Guard doar pentru UX: securitatea reala e pe server (policy AdminOnly).
 export function RequireRole({ role, children }: { role: string; children: ReactNode }) {
@@ -16,6 +16,8 @@ export function RequireRole({ role, children }: { role: string; children: ReactN
         void navigate({ to: "/login" });
       } else if (getUserRole() !== role) {
         void navigate({ to: "/" });
+      } else if (role === "Admin" && !hasMfaClaim()) {
+        void navigate({ to: "/settings" });
       } else {
         setAllowed(true);
       }

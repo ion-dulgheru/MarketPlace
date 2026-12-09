@@ -15,13 +15,14 @@ using App.Application.UseCases.Users.ResetPassword;
 using App.Application.UseCases.Users.VerifyEmail;
 using App.Application.UseCases.Users.Mfa.DisableMfa;
 using App.Application.UseCases.Users.Mfa.EnableMfa;
+using App.Application.UseCases.Users.Mfa.RegenerateRecoveryCodes;
 using App.Application.UseCases.Users.Mfa.SetupMfa;
 using App.Application.UseCases.Users.Mfa.VerifyMfaLogin;
 namespace App.WebApi.Controllers;
 
 [Route("api/auth")]
 [EnableRateLimiting("auth")]
-public class AuthController(ISender sender) : BaseController
+public class AuthController(ISender sender, IConfiguration configuration) : BaseController
 {
     [HttpPost("register")]
 public async Task<IActionResult> Register(
@@ -102,12 +103,24 @@ public async Task<IActionResult> VerifyEmail(
 
     [Authorize]
     [HttpPost("mfa/enable")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> EnableMfa(
         [FromBody] MfaCodeRequest request,
         CancellationToken ct = default)
     {
         var result = await sender.Send(new EnableMfaCommand(UserUuid, request.Code), ct);
-        return result.IsFailure ? HandleFailure(result) : NoContent();
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
+    }
+
+    [Authorize]
+    [HttpPost("mfa/recovery-codes")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> RegenerateMfaRecoveryCodes(
+        [FromBody] MfaSetupRequest request,
+        CancellationToken ct = default)
+    {
+        var result = await sender.Send(new RegenerateRecoveryCodesCommand(UserUuid, request.CurrentPassword), ct);
+        return result.IsFailure ? HandleFailure(result) : Ok(result.Value);
     }
 
     [Authorize]
@@ -182,7 +195,11 @@ public async Task<IActionResult> ResetPassword(
             SetRefreshCookie(response.RefreshToken);
         }
 
-        return Ok(new LoginResponse(response.AccessToken, response.MfaRequired, response.MfaToken));
+        return Ok(new LoginResponse(
+            response.AccessToken,
+            response.MfaRequired,
+            response.MfaToken,
+            response.MfaSetupRequired));
     }
 
     private static readonly Error MissingRefreshToken =
@@ -194,14 +211,28 @@ public async Task<IActionResult> ResetPassword(
     private const string RefreshCookiePath = "/api/auth";
     private static readonly TimeSpan RefreshCookieLifetime = TimeSpan.FromDays(30);
 
-    // SameSite=None is required: the frontend and the API live on different azurewebsites.net
-    // subdomains, which browsers treat as different sites (Public Suffix List). Strict/Lax cookies
-    // would never be sent with the API fetch. CORS must therefore allow only the exact frontend origin.
+    // SameSite=None is the default while frontend and API are on separate azurewebsites.net
+    // subdomains (Public Suffix List). Set Auth:RefreshCookieSameSite=Strict once on a custom domain.
+    private SameSiteMode RefreshCookieSameSite
+    {
+        get
+        {
+            var configured = configuration["Auth:RefreshCookieSameSite"];
+            if (Enum.TryParse<SameSiteMode>(configured, ignoreCase: true, out var parsed) &&
+                parsed != SameSiteMode.Unspecified)
+            {
+                return parsed;
+            }
+
+            return SameSiteMode.None;
+        }
+    }
+
     private CookieOptions RefreshCookieOptions(DateTimeOffset? expires) => new()
     {
         HttpOnly = true,
         Secure = true,
-        SameSite = SameSiteMode.None,
+        SameSite = RefreshCookieSameSite,
         Path = RefreshCookiePath,
         Expires = expires,
         IsEssential = true,

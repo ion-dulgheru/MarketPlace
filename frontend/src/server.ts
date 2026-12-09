@@ -1,6 +1,7 @@
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
+import { buildContentSecurityPolicy, generateCspNonce } from "./lib/csp";
 import { renderErrorPage } from "./lib/error-page";
 import { SECURITY_HEADERS } from "./lib/security-headers";
 
@@ -28,9 +29,13 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   if (!isH3SwallowedErrorBody(body)) return response;
 
   console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
-  return new Response(renderErrorPage(), {
+  const nonce = generateCspNonce();
+  return new Response(renderErrorPage(nonce), {
     status: 500,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "Content-Security-Policy": buildContentSecurityPolicy(nonce, import.meta.env.DEV),
+    },
   });
 }
 
@@ -46,6 +51,9 @@ function isH3SwallowedErrorBody(body: string): boolean {
 function withSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (name.toLowerCase() === "content-security-policy" && headers.has(name)) {
+      continue;
+    }
     headers.set(name, value);
   }
   return new Response(response.body, {
@@ -63,10 +71,14 @@ export default {
       return withSecurityHeaders(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
+      const nonce = generateCspNonce();
       return withSecurityHeaders(
-        new Response(renderErrorPage(), {
+        new Response(renderErrorPage(nonce), {
           status: 500,
-          headers: { "content-type": "text/html; charset=utf-8" },
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "Content-Security-Policy": buildContentSecurityPolicy(nonce, import.meta.env.DEV),
+          },
         }),
       );
     }

@@ -38,4 +38,8 @@ public static class MfaErrors
     public static readonly Error AccountLocked = Error.Forbidden(
         "Auth.AccountLocked",
         "This account is temporarily locked due to too many failed login attempts. Try again later.");
+
+    public static readonly Error RequiredForAdmin = Error.Forbidden(
+        "Mfa.RequiredForAdmin",
+        "Two-step verification cannot be disabled on administrator accounts.");
 }

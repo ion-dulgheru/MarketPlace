@@ -42,7 +42,19 @@ function SettingsPage() {
         {user && (
           <TwoFactorSection
             enabled={user.twoFactorEnabled}
-            onChanged={(twoFactorEnabled) => setUser({ ...user, twoFactorEnabled })}
+            isAdmin={user.role === "Admin"}
+            recoveryCodesRemaining={user.mfaRecoveryCodesRemaining ?? 0}
+            onChanged={(twoFactorEnabled, recoveryCodesCount) =>
+              setUser({
+                ...user,
+                twoFactorEnabled,
+                mfaRecoveryCodesRemaining:
+                  recoveryCodesCount ?? user.mfaRecoveryCodesRemaining ?? 0,
+              })
+            }
+            onRecoveryCodesChanged={(mfaRecoveryCodesRemaining) =>
+              setUser({ ...user, mfaRecoveryCodesRemaining })
+            }
           />
         )}
         {user && <EditAccountSection user={user} onSaved={setUser} />}

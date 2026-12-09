@@ -9,7 +9,12 @@ using App.Domain.Enums;
 using App.Domain.Errors;
 using App.Domain.Repositories;
 using App.Domain.Shared;
+using App.Infrastructure.Auth;
+using Microsoft.Extensions.Configuration;
 using Moq;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Xunit;
 
 namespace App.Application.Tests.UseCases.Security;
@@ -210,6 +215,149 @@ public class SecurityAuditAndRbacTests
         // Assert
         Assert.True(result.IsFailure);
         Assert.Equal(AdminErrors.Forbidden.Code, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task ImportAdverts_AdminWithoutMfa_ReturnsMfaRequired()
+    {
+        var adminUser = User.Create("admin@example.com", "hash");
+        typeof(User).GetProperty(nameof(User.Role))!.SetValue(adminUser, UserRole.Admin);
+        _userRepository.Setup(x => x.GetByUuidAsync(adminUser.Guid, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(adminUser);
+
+        var handler = new ImportAdvertsCommandHandler(
+            _advertRepository.Object,
+            _userRepository.Object,
+            _unitOfWork.Object,
+            _htmlSanitizer.Object);
+
+        var result = await handler.Handle(new ImportAdvertsCommand([], adminUser.Guid), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(AdminErrors.MfaRequired.Code, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task AttachAdvertImages_AdminWithoutMfa_ReturnsMfaRequired()
+    {
+        var adminUser = User.Create("admin@example.com", "hash");
+        typeof(User).GetProperty(nameof(User.Role))!.SetValue(adminUser, UserRole.Admin);
+        _userRepository.Setup(x => x.GetByUuidAsync(adminUser.Guid, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(adminUser);
+
+        var handler = new AttachAdvertImagesCommandHandler(
+            _advertRepository.Object,
+            _userRepository.Object,
+            _unitOfWork.Object,
+            _fileStorage.Object,
+            _imageProcessor.Object);
+
+        var result = await handler.Handle(new AttachAdvertImagesCommand([], adminUser.Guid), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(AdminErrors.MfaRequired.Code, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task RefreshToken_RedeemedTokenReplayed_RevokesAllActiveSessionsAndAuditsReuse()
+    {
+        var user = User.Create("user@example.com", "hash");
+        var replayedSession = UserSession.Create(user.Id, "replayed-hash", "jwt-old", DateTime.UtcNow.AddDays(30));
+        replayedSession.Redeem();
+        var activeSession1 = UserSession.Create(user.Id, "active-hash-1", "jwt-1", DateTime.UtcNow.AddDays(30));
+        var activeSession2 = UserSession.Create(user.Id, "active-hash-2", "jwt-2", DateTime.UtcNow.AddDays(30));
+
+        _tokenGenerator.Setup(x => x.Hash("replayed-token")).Returns("replayed-hash");
+        _sessionRepository.Setup(x => x.GetByRefreshTokenHashAsync("replayed-hash", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(replayedSession);
+        _sessionRepository.Setup(x => x.GetActiveByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([activeSession1, activeSession2]);
+        _userRepository.Setup(x => x.GetByIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        var handler = new RefreshTokenCommandHandler(
+            _sessionRepository.Object,
+            _userRepository.Object,
+            _jwtGenerator.Object,
+            _tokenGenerator.Object,
+            _auditLogger.Object,
+            _unitOfWork.Object);
+
+        var result = await handler.Handle(new RefreshTokenCommand("replayed-token"), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Auth.InvalidRefreshToken", result.Error.Code);
+        Assert.True(activeSession1.Redeemed);
+        Assert.True(activeSession2.Redeemed);
+        _unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _auditLogger.Verify(x => x.LogAsync(
+            SecurityEventType.RefreshTokenReuseDetected,
+            false,
+            user.Guid,
+            user.Email,
+            It.Is<string>(d => d.Contains("2")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RefreshToken_ExpiredUnredeemedToken_DoesNotRevokeOtherActiveSessions()
+    {
+        var user = User.Create("user@example.com", "hash");
+        var expiredSession = UserSession.Create(user.Id, "expired-hash", "jwt-old", DateTime.UtcNow.AddMinutes(-5));
+
+        _tokenGenerator.Setup(x => x.Hash("expired-token")).Returns("expired-hash");
+        _sessionRepository.Setup(x => x.GetByRefreshTokenHashAsync("expired-hash", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expiredSession);
+
+        var handler = new RefreshTokenCommandHandler(
+            _sessionRepository.Object,
+            _userRepository.Object,
+            _jwtGenerator.Object,
+            _tokenGenerator.Object,
+            _auditLogger.Object,
+            _unitOfWork.Object);
+
+        var result = await handler.Handle(new RefreshTokenCommand("expired-token"), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        _sessionRepository.Verify(x => x.GetActiveByUserIdAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+        _auditLogger.Verify(x => x.LogAsync(
+            SecurityEventType.RefreshFailed,
+            false,
+            null,
+            null,
+            It.Is<string>(d => d.Contains("invalid or expired")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true, "true")]
+    [InlineData(false, "false")]
+    public void JwtTokenGenerator_IncludesMfaClaimMatchingTwoFactorState(bool twoFactorEnabled, string expectedClaim)
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=Test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Issuer"] = "MarketPlace",
+                ["Jwt:Audience"] = "MarketPlace",
+                ["Jwt:ExpiryMinutes"] = "15"
+            })
+            .Build();
+
+        var user = User.Create("admin@example.com", "hash");
+        if (twoFactorEnabled)
+        {
+            user.StartMfaSetup("protected-secret");
+            user.EnableMfa(1);
+        }
+
+        var (token, _) = new JwtTokenGenerator(config, cert).GenerateToken(user);
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+
+        Assert.Equal(expectedClaim, jwt.Claims.First(c => c.Type == "mfa").Value);
     }
 }
 

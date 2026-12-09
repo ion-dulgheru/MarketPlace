@@ -8,6 +8,7 @@ namespace App.Application.UseCases.Users.Mfa.DisableMfa;
 
 public class DisableMfaCommandHandler(
     IUserRepository userRepository,
+    IMfaRecoveryCodeRepository recoveryCodeRepository,
     MfaCodeVerifier codeVerifier,
     MfaFailureRecorder failureRecorder,
     ISecurityAuditLogger auditLogger,
@@ -21,6 +22,11 @@ public class DisableMfaCommandHandler(
         if (user is null)
         {
             return Result.Failure(MfaErrors.UserNotFound);
+        }
+
+        if (user.Role == UserRole.Admin)
+        {
+            return Result.Failure(MfaErrors.RequiredForAdmin);
         }
 
         if (!user.TwoFactorEnabled)
@@ -46,6 +52,7 @@ public class DisableMfaCommandHandler(
         }
 
         user.DisableMfa();
+        await recoveryCodeRepository.DeleteByUserIdAsync(user.Id, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await auditLogger.LogAsync(
             SecurityEventType.MfaDisabled, true, user.Guid, user.Email, ct: cancellationToken);

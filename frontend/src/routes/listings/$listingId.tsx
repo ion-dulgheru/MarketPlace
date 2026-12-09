@@ -11,7 +11,7 @@ import {
   type Advert,
 } from "@/api/adverts";
 import { formatAdvertFloor, formatAdvertPrice, formatPostedDate } from "@/lib/advert-format";
-import { getCurrentUserUuid, isLoggedIn } from "@/lib/tokens";
+import { useAuth } from "@/hooks/useAuth";
 import { ContactOwnerDialog } from "@/components/dialogs/ContactOwnerDialog";
 import { AdvertContactRequestsDialog } from "@/components/dialogs/AdvertContactRequestsDialog";
 import placeholderImage from "@/assets/openkey-apartment.jpg";
@@ -29,6 +29,7 @@ export const Route = createFileRoute("/listings/$listingId")({
 function ListingDetailsPage() {
   const navigate = useNavigate();
   const { listingId } = Route.useParams();
+  const { loggedIn, userUuid: currentUserUuid } = useAuth();
 
   const [advert, setAdvert] = useState<Advert | null | undefined>(undefined);
   const [selectedImage, setSelectedImage] = useState(0);
@@ -37,7 +38,6 @@ function ListingDetailsPage() {
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [inquiriesOpen, setInquiriesOpen] = useState(false);
 
-  const currentUserUuid = getCurrentUserUuid();
   const isOwner = Boolean(
     currentUserUuid &&
     advert?.userUuid &&
@@ -63,17 +63,19 @@ function ListingDetailsPage() {
   }, [listingId]);
 
   useEffect(() => {
-    if (isLoggedIn()) {
+    if (loggedIn) {
       void getFavoriteAdvertIds().then((ids) => {
         if (ids.includes(listingId)) {
           setSaved(true);
         }
       });
+    } else {
+      setSaved(false);
     }
-  }, [listingId]);
+  }, [listingId, loggedIn]);
 
   const handleToggleFavorite = async () => {
-    if (!isLoggedIn()) {
+    if (!loggedIn) {
       void navigate({ to: "/login" });
       return;
     }

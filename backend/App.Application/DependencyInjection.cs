@@ -17,6 +17,7 @@ public static class DependencyInjection
 
         services.AddScoped<MfaCodeVerifier>();
         services.AddScoped<MfaFailureRecorder>();
+        services.AddScoped<RecoveryCodeIssuer>();
 
         // Order matters: behaviors registered first wrap the ones registered later,
         // so logging also records requests rejected by validation.

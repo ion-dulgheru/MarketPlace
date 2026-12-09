@@ -9,6 +9,7 @@ export interface CurrentUser {
   phoneNumber: string | null;
   role?: string;
   twoFactorEnabled: boolean;
+  mfaRecoveryCodesRemaining?: number;
 }
 
 export async function getCurrentUser(): Promise<CurrentUser> {
