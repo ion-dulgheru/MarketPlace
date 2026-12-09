@@ -1,0 +1,7 @@
+# ZAP API scan rule configuration, used by .github/scripts/zap-api-scan.sh.
+# One rule per line, tab separated: <rule id>	<IGNORE|INFO|WARN|FAIL>	<rule name / reason>
+# Rules not listed keep their default level (WARN), and any WARN fails the PR check.
+# Only add an IGNORE with a reason, after checking the finding really is a false positive.
+#
+# Example:
+# 100001	IGNORE	Unexpected Content-Type: Swagger UI only runs in Development

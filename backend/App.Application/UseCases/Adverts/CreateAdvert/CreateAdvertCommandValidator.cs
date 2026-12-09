@@ -31,6 +31,12 @@ public class CreateAdvertCommandValidator : AbstractValidator<CreateAdvertComman
                 .GreaterThanOrEqualTo(0).WithMessage("Apartment floor must be 0 or greater.");
         });
 
+        RuleFor(x => x.Request.ApartmentNumber)
+            .MaximumLength(50).WithMessage("Apartment number must not exceed 50 characters.");
+
+        RuleFor(x => x.Request.ApartmentBlock)
+            .MaximumLength(50).WithMessage("Apartment block must not exceed 50 characters.");
+
         When(x => x.Request.GardenSquareMeters.HasValue, () =>
         {
             RuleFor(x => x.Request.GardenSquareMeters!.Value)

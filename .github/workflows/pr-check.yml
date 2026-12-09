@@ -81,6 +81,57 @@ jobs:
       - name: Validate Bicep syntax
         run: az bicep build --file .infra/main.bicep
 
+  zap-api-scan:
+    name: OWASP ZAP API Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Throwaway database that only lives for this job: the active scan writes junk data into it.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: zap_ci_only
+          POSTGRES_DB: marketplace_zap
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: zap_ci_only
+      PGDATABASE: marketplace_zap
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install EF Core tools
+        run: dotnet tool install --global dotnet-ef --version 10.0.12
+
+      # Fails the check on any ZAP warning or failure, e.g. an endpoint answering 500.
+      - name: Run authenticated ZAP API scan
+        run: bash .github/scripts/zap-api-scan.sh zap-reports
+
+      - name: Upload ZAP reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-api-report
+          path: |
+            zap-reports/zap-api-report.html
+            zap-reports/zap-api-report.json
+            zap-reports/zap-api-report.md
+          retention-days: 14
+
   trivy-fs:
     name: Trivy Dependency Scan
     runs-on: ubuntu-latest
