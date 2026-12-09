@@ -86,7 +86,9 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
-builder.Services.AddControllers(options => options.Filters.Add<InvalidBodyFilter>());
+builder.Services
+    .AddControllers(options => options.Filters.Add<InvalidBodyFilter>())
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new NullCharacterStringConverter()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -142,13 +144,14 @@ app.Use(async (context, next) =>
     // OnStarting: the exception handler clears the headers already set on the response.
     context.Response.OnStarting(() =>
     {
-        SetSecurityHeaders(context.Response.Headers);
+        SetSecurityHeaders(context);
         return Task.CompletedTask;
     });
     await next();
 });
 
 app.UseGlobalExceptionHandling();
+app.UseMiddleware<NullCharacterQueryMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -175,9 +178,14 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 
 app.Run();
 
-void SetSecurityHeaders(IHeaderDictionary headers)
+void SetSecurityHeaders(HttpContext context)
 {
+    var headers = context.Response.Headers;
     headers["X-Content-Type-Options"] = "nosniff";
+    // Uploaded listing photos (local storage) are shown by the frontend, which runs on another
+    // origin, so only they may be embedded cross-origin; API responses stay same-origin.
+    headers["Cross-Origin-Resource-Policy"] =
+        context.Request.Path.StartsWithSegments("/uploads") ? "cross-origin" : "same-origin";
     headers["X-Frame-Options"] = "DENY";
     headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
     headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()";

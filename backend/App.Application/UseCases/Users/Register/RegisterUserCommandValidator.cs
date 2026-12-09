@@ -14,19 +14,15 @@ public class RegisterUserCommandValidator : AbstractValidator<RegisterUserComman
             .NotEmpty().WithMessage("Password is required.")
             .MinimumLength(8).WithMessage("Password must be at least 8 characters long.");
 
-        RuleFor(x => x.FirstName)
-            .NotEmpty().WithMessage("First name is required.")
-            .MaximumLength(100).WithMessage("First name must not exceed 100 characters.");
-
-        RuleFor(x => x.LastName)
-            .NotEmpty().WithMessage("Last name is required.")
-            .MaximumLength(100).WithMessage("Last name must not exceed 100 characters.");
+        RuleFor(x => x.FirstName).PersonName("First name");
+        RuleFor(x => x.LastName).PersonName("Last name");
 
         RuleFor(x => x.PhoneNumber)
-            .MaximumLength(30).WithMessage("Phone number must not exceed 30 characters.");
+            .PhoneNumber()
+            .When(x => !string.IsNullOrEmpty(x.PhoneNumber));
 
         RuleFor(x => x.DateOfBirth)
-            .LessThan(_ => DateTime.UtcNow).WithMessage("Date of birth must be in the past.")
+            .DateOfBirth()
             .When(x => x.DateOfBirth is not null);
     }
 }
