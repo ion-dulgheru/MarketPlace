@@ -31,7 +31,7 @@ import { formatPostedDate } from "@/lib/advert-format";
 export default function Header() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { loggedIn, isAdmin, logout } = useAuth();
+  const { loggedIn, isAdmin, mfaVerified, logout } = useAuth();
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [inquiries, setInquiries] = useState<ContactRequest[]>([]);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -39,7 +39,9 @@ export default function Header() {
   const [showAllNotifications, setShowAllNotifications] = useState(false);
   const [updatingNotifications, setUpdatingNotifications] = useState(false);
 
-  const isUserAdmin = isAdmin || currentUser?.role === "Admin";
+  const isUserAdmin =
+    (isAdmin || currentUser?.role === "Admin") &&
+    (currentUser ? currentUser.twoFactorEnabled : mfaVerified);
 
   useEffect(() => {
     if (!loggedIn) {

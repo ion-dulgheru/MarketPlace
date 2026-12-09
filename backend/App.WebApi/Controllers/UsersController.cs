@@ -9,7 +9,11 @@ namespace App.WebApi.Controllers;
 
 [Authorize]
 [Route("api/users")]
-public class UsersController(IUserRepository userRepository, IUnitOfWork unitOfWork, ISender sender) : BaseController
+public class UsersController(
+    IUserRepository userRepository,
+    IMfaRecoveryCodeRepository mfaRecoveryCodeRepository,
+    IUnitOfWork unitOfWork,
+    ISender sender) : BaseController
 {
     [HttpGet("me")]
     public async Task<IActionResult> GetMe(CancellationToken ct = default)
@@ -21,6 +25,9 @@ public class UsersController(IUserRepository userRepository, IUnitOfWork unitOfW
         }
 
         var details = await userRepository.GetDetailsByUserIdAsync(user.Id, ct);
+        var recoveryCodesRemaining = user.TwoFactorEnabled
+            ? await mfaRecoveryCodeRepository.CountUnusedByUserIdAsync(user.Id, ct)
+            : 0;
 
         return Ok(new
         {
@@ -31,7 +38,8 @@ public class UsersController(IUserRepository userRepository, IUnitOfWork unitOfW
             dateOfBirth = details?.DateOfBirth,
             phoneNumber = details?.PhoneNumber,
             role = user.Role.ToString(),
-            twoFactorEnabled = user.TwoFactorEnabled
+            twoFactorEnabled = user.TwoFactorEnabled,
+            mfaRecoveryCodesRemaining = recoveryCodesRemaining
         });
     }
 

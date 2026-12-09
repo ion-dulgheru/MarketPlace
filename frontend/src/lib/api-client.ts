@@ -44,6 +44,10 @@ export async function ensureSession(): Promise<boolean> {
   return tryRefresh();
 }
 
+export async function forceRefreshAccessToken(): Promise<boolean> {
+  return tryRefresh();
+}
+
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = getAccessToken();
 

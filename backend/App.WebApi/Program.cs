@@ -56,7 +56,9 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, SecurityAut
 
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("AdminOnly", policy => policy
+        .RequireRole("Admin")
+        .RequireClaim("mfa", "true"));
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>

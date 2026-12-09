@@ -15,5 +15,8 @@ public enum SecurityEventType
     MfaEnabled,
     MfaDisabled,
     MfaFailed,
-    AdminAccessDenied
+    AdminAccessDenied,
+    RefreshTokenReuseDetected,
+    MfaRecoveryCodeUsed,
+    MfaRecoveryCodesRegenerated
 }

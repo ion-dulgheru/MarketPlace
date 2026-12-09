@@ -28,7 +28,46 @@ public class RefreshTokenCommandHandler(
 
         var session = await userSessionRepository.GetByRefreshTokenHashAsync(incomingHash, ct);
 
-        if (session is null || !session.IsValid(now))
+        if (session is null)
+        {
+            await auditLogger.LogAsync(
+                SecurityEventType.RefreshFailed,
+                success: false,
+                details: "Session invalid or expired.",
+                ct: ct);
+
+            return Result.Failure<RefreshTokenResponse>(InvalidRefreshToken);
+        }
+
+        if (session.Redeemed)
+        {
+            var activeSessions = await userSessionRepository.GetActiveByUserIdAsync(session.UserId, ct);
+            var revokedCount = 0;
+
+            if (activeSessions is { Count: > 0 })
+            {
+                foreach (var activeSession in activeSessions)
+                {
+                    activeSession.Redeem();
+                    revokedCount++;
+                }
+
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+
+            var compromisedUser = await userRepository.GetByIdAsync(session.UserId, ct);
+            await auditLogger.LogAsync(
+                SecurityEventType.RefreshTokenReuseDetected,
+                success: false,
+                userId: compromisedUser?.Guid,
+                email: compromisedUser?.Email,
+                details: $"Redeemed refresh token replayed; revoked {revokedCount} active session(s).",
+                ct: ct);
+
+            return Result.Failure<RefreshTokenResponse>(InvalidRefreshToken);
+        }
+
+        if (!session.IsValid(now))
         {
             await auditLogger.LogAsync(
                 SecurityEventType.RefreshFailed,

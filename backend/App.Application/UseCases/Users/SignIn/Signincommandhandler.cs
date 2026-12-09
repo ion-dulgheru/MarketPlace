@@ -134,6 +134,9 @@ public class SignInCommandHandler(
             email: user.Email,
             ct: cancellationToken);
 
-        return Result.Success(new SignInResponse(accessToken, refreshToken));
+        return Result.Success(new SignInResponse(
+            accessToken,
+            refreshToken,
+            MfaSetupRequired: user.Role == UserRole.Admin));
     }
 }

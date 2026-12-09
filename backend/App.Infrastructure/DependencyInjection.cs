@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddOpenKeyDataProtection(configuration);
         services.AddSingleton<ITotpService, TotpService>();
         services.AddSingleton<ITotpSecretProtector, TotpSecretProtector>();
+        services.AddSingleton<IRecoveryCodeService, RecoveryCodeService>();
         services.AddScoped<IHtmlSanitizerService, HtmlSanitizerService>();
         services.AddSingleton<IImageProcessor, SkiaImageProcessor>();
         services.AddScoped<ISecurityAuditLogger, DbSecurityAuditLogger>();

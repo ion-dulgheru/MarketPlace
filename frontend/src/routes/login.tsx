@@ -23,6 +23,7 @@ function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [code, setCode] = useState("");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -38,6 +39,9 @@ function LoginPage() {
       const result = await loginUser({ email, password });
       if (result.mfaRequired) {
         setMfaToken(result.mfaToken);
+        setUseRecoveryCode(false);
+      } else if (result.mfaSetupRequired) {
+        void navigate({ to: "/settings" });
       } else {
         void navigate({ to: "/" });
       }
@@ -91,26 +95,72 @@ function LoginPage() {
           <h1 className="mt-2 font-display text-4xl leading-tight">Log in to OpenKey</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             {mfaToken
-              ? "Enter the 6-digit code from your authenticator app."
+              ? useRecoveryCode
+                ? "Enter one of your single-use 8-character recovery codes."
+                : "Enter the 6-digit code from your authenticator app."
               : "Log in to contact property owners and manage your listings."}
           </p>
 
           {mfaToken ? (
             <form className="mt-8 grid gap-4" onSubmit={handleCodeSubmit}>
-              <MfaCodeInput label="Verification code" value={code} onChange={setCode} autoFocus />
+              {useRecoveryCode ? (
+                <label className="grid gap-1.5 text-sm font-medium">
+                  Recovery code
+                  <input
+                    name="recoveryCode"
+                    required
+                    autoFocus
+                    autoComplete="off"
+                    placeholder="ABCD-EFGH"
+                    value={code}
+                    onChange={(event) =>
+                      setCode(
+                        event.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9-]/g, "")
+                          .slice(0, 12),
+                      )
+                    }
+                    className="h-11 rounded-md border border-input bg-background px-3 font-mono tracking-widest outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </label>
+              ) : (
+                <MfaCodeInput label="Verification code" value={code} onChange={setCode} autoFocus />
+              )}
               {error && (
                 <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {error}
                 </p>
               )}
-              <Button type="submit" disabled={loading || code.length !== 6} className="mt-2 w-full">
+              <Button
+                type="submit"
+                disabled={
+                  loading ||
+                  (useRecoveryCode ? code.replace(/-/g, "").length !== 8 : code.length !== 6)
+                }
+                className="mt-2 w-full"
+              >
                 {loading ? "Checking…" : "Verify"}
               </Button>
               <button
                 type="button"
                 className="text-sm font-medium text-primary hover:underline"
                 onClick={() => {
+                  setUseRecoveryCode((prev) => !prev);
+                  setCode("");
+                  setError(null);
+                }}
+              >
+                {useRecoveryCode
+                  ? "Use authenticator app code instead"
+                  : "Lost your device? Use a recovery code"}
+              </button>
+              <button
+                type="button"
+                className="text-sm font-medium text-muted-foreground hover:text-foreground hover:underline"
+                onClick={() => {
                   setMfaToken(null);
+                  setUseRecoveryCode(false);
                   setCode("");
                   setError(null);
                 }}

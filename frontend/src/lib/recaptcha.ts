@@ -16,6 +16,10 @@ function loadScript(): Promise<void> {
 
   scriptPromise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
+    const cspNonce = document.querySelector('meta[property="csp-nonce"]')?.getAttribute("content");
+    if (cspNonce) {
+      script.nonce = cspNonce;
+    }
     script.src = `https://www.google.com/recaptcha/api.js?render=${SITE_KEY}`;
     script.async = true;
     script.onload = () => resolve();

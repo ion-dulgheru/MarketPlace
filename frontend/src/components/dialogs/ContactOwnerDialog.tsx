@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { isLoggedIn } from "@/lib/tokens";
+import { useAuth } from "@/hooks/useAuth";
 import { sendContactRequest } from "@/api/adverts";
 
 type ContactOwnerDialogProps = {
@@ -30,6 +30,7 @@ export function ContactOwnerDialog({
   onClose,
   onSignIn,
 }: ContactOwnerDialogProps) {
+  const { loggedIn } = useAuth();
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export function ContactOwnerDialog({
     }
   };
 
-  if (!isLoggedIn()) {
+  if (!loggedIn) {
     return (
       <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleClose()}>
         <DialogContent>

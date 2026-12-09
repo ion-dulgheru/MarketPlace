@@ -63,13 +63,15 @@ export interface LoginRequest {
   password: string;
 }
 
-export type LoginResult = { mfaRequired: false } | { mfaRequired: true; mfaToken: string };
+export type LoginResult =
+  { mfaRequired: false; mfaSetupRequired: boolean } | { mfaRequired: true; mfaToken: string };
 
 // Refresh token-ul nu vine in body, ci in cookie-ul HttpOnly openkey_rt.
 interface SignInResponse {
   accessToken: string | null;
   mfaRequired: boolean;
   mfaToken: string | null;
+  mfaSetupRequired?: boolean;
 }
 
 /** The mfaToken expired or was invalidated: the user has to enter the password again. */
@@ -94,7 +96,7 @@ export async function loginUser(data: LoginRequest): Promise<LoginResult> {
   }
 
   saveSignIn(result);
-  return { mfaRequired: false };
+  return { mfaRequired: false, mfaSetupRequired: Boolean(result.mfaSetupRequired) };
 }
 
 export async function verifyMfaLogin(mfaToken: string, code: string): Promise<void> {

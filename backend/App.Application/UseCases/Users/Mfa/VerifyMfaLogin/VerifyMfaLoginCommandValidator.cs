@@ -7,6 +7,6 @@ public class VerifyMfaLoginCommandValidator : AbstractValidator<VerifyMfaLoginCo
     public VerifyMfaLoginCommandValidator()
     {
         RuleFor(x => x.MfaToken).NotEmpty().WithMessage("MFA token is required.");
-        RuleFor(x => x.Code).MfaCode();
+        RuleFor(x => x.Code).MfaCodeOrRecoveryCode();
     }
 }

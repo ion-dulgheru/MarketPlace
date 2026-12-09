@@ -25,7 +25,7 @@ public class BaseController : Controller
     protected string? JwtId => User.FindFirstValue(JwtRegisteredClaimNames.Jti);
 
     protected static ErrorDetails ToProblem(Error error) => new(error.Code, error.Message);
-    protected bool IsAdmin => User.IsInRole("Admin");
+    protected bool IsAdmin => User.IsInRole("Admin") && User.HasClaim("mfa", "true");
 
     protected IActionResult HandleFailure(Result result) =>
     result.Error.Type switch
